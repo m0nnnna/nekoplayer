@@ -1,0 +1,15 @@
+/* NekoPlayer Skin — Tokyo Neko Dark */
+:root {
+  --bg: #0d0d1a;
+  --surface: #1a1a2e;
+  --accent: #ff69b4;
+  --text: #ffffff;
+  --text-secondary: #888888;
+  --progress: #ff69b4;
+  --progress-track: #2a2a3e;
+  --border-radius: 0px;
+  --font: 'VT323';
+}
+
+.player-bg { background: var(--bg); }
+.progress-bar { background: var(--accent); }
