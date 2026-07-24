@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import '../models/track.dart';
@@ -52,7 +53,15 @@ class PlayerState {
 }
 
 class PlayerNotifier extends Notifier<PlayerState> {
+  // Queue/index/loop/shuffle are tracked here rather than handed to
+  // just_audio's own ConcatenatingAudioSource: just_audio_media_kit's Linux
+  // backend throws ("ConcatenatingAudioSourceMessage is currently not
+  // supported") on a message-class mismatch against just_audio 0.10.x's
+  // ConcatenatingAudioSourceMessage, so the player only ever holds one track
+  // at a time and next/previous/loop/shuffle are resolved against our own
+  // state.queue instead of just_audio's playlist APIs.
   late final AudioPlayer _player;
+  final _random = Random();
 
   @override
   PlayerState build() {
@@ -66,10 +75,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
     _player.durationStream.listen((dur) {
       state = state.copyWith(duration: dur ?? Duration.zero);
     });
-    _player.currentIndexStream.listen((idx) {
-      if (idx != null && idx < state.queue.length) {
-        state = state.copyWith(currentTrack: state.queue[idx], queueIndex: idx);
-      }
+    _player.processingStateStream.listen((s) {
+      if (s == ProcessingState.completed) _onTrackFinished();
     });
     ref.onDispose(_player.dispose);
     return const PlayerState();
@@ -81,12 +88,26 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
   Future<void> playQueue(List<Track> tracks, int index) async {
     state = state.copyWith(queue: tracks, queueIndex: index, currentTrack: tracks[index]);
-    final sources = tracks.map((t) => AudioSource.uri(Uri.file(t.path))).toList();
-    await _player.setAudioSource(
-      ConcatenatingAudioSource(children: sources),
-      initialIndex: index,
-    );
+    await _player.setAudioSource(AudioSource.uri(Uri.file(tracks[index].path)));
     await _player.play();
+  }
+
+  Future<void> _playAtIndex(int index) async {
+    state = state.copyWith(queueIndex: index, currentTrack: state.queue[index]);
+    await _player.setAudioSource(AudioSource.uri(Uri.file(state.queue[index].path)));
+    await _player.play();
+  }
+
+  void _onTrackFinished() {
+    if (state.loopMode == LoopMode.one) {
+      _player.seek(Duration.zero);
+      _player.play();
+      return;
+    }
+    if (state.queue.isEmpty) return;
+    final atEnd = state.queueIndex >= state.queue.length - 1;
+    if (atEnd && state.loopMode == LoopMode.off && !state.shuffled) return;
+    next();
   }
 
   Future<void> togglePlayPause() async {
@@ -97,8 +118,27 @@ class PlayerNotifier extends Notifier<PlayerState> {
     }
   }
 
-  Future<void> next() => _player.seekToNext();
-  Future<void> previous() => _player.seekToPrevious();
+  Future<void> next() async {
+    if (state.queue.isEmpty) return;
+    if (state.shuffled) {
+      await _playAtIndex(_random.nextInt(state.queue.length));
+      return;
+    }
+    final atEnd = state.queueIndex >= state.queue.length - 1;
+    if (atEnd && state.loopMode == LoopMode.off) return;
+    await _playAtIndex((state.queueIndex + 1) % state.queue.length);
+  }
+
+  Future<void> previous() async {
+    if (state.queue.isEmpty) return;
+    if (state.shuffled) {
+      await _playAtIndex(_random.nextInt(state.queue.length));
+      return;
+    }
+    final atStart = state.queueIndex == 0;
+    if (atStart && state.loopMode == LoopMode.off) return;
+    await _playAtIndex((state.queueIndex - 1 + state.queue.length) % state.queue.length);
+  }
 
   Future<void> seek(double progress) async {
     final ms = (state.duration.inMilliseconds * progress).round();
@@ -106,9 +146,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
   }
 
   Future<void> toggleShuffle() async {
-    final newShuffle = !state.shuffled;
-    await _player.setShuffleModeEnabled(newShuffle);
-    state = state.copyWith(shuffled: newShuffle);
+    state = state.copyWith(shuffled: !state.shuffled);
   }
 
   Future<void> cycleLoop() async {
@@ -117,7 +155,6 @@ class PlayerNotifier extends Notifier<PlayerState> {
       LoopMode.all => LoopMode.one,
       LoopMode.one => LoopMode.off,
     };
-    await _player.setLoopMode(next);
     state = state.copyWith(loopMode: next);
   }
 }
