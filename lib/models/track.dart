@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 class Track {
   final String id;
   final String title;
@@ -5,7 +7,7 @@ class Track {
   final String album;
   final String path;
   final int? durationMs;
-  final String? artworkPath;
+  final Uint8List? artworkBytes;
 
   const Track({
     required this.id,
@@ -14,7 +16,7 @@ class Track {
     required this.album,
     required this.path,
     this.durationMs,
-    this.artworkPath,
+    this.artworkBytes,
   });
 
   Duration get duration => Duration(milliseconds: durationMs ?? 0);
@@ -23,7 +25,7 @@ class Track {
     String? title,
     String? artist,
     String? album,
-    String? artworkPath,
+    Uint8List? artworkBytes,
   }) {
     return Track(
       id: id,
@@ -32,7 +34,7 @@ class Track {
       album: album ?? this.album,
       path: path,
       durationMs: durationMs,
-      artworkPath: artworkPath ?? this.artworkPath,
+      artworkBytes: artworkBytes ?? this.artworkBytes,
     );
   }
 }

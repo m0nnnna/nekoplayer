@@ -70,6 +70,12 @@ class _TrackTile extends StatelessWidget {
 
   const _TrackTile({required this.track, required this.skin, required this.onTap, required this.onRemove});
 
+  String _fmtDuration(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   @override
   Widget build(BuildContext context) {
     return InkWell(
@@ -81,21 +87,43 @@ class _TrackTile extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.music_note, color: skin.accent.withOpacity(0.6), size: 16),
+            _ArtworkThumb(track: track, skin: skin),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(track.title, style: TextStyle(color: skin.textPrimary, fontFamily: skin.fontFamily, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(track.artist, style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 10)),
+                  Text('${track.artist} · ${track.album}', style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],
               ),
             ),
+            if (track.durationMs != null) ...[
+              Text(_fmtDuration(track.duration), style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 11)),
+              const SizedBox(width: 4),
+            ],
             IconButton(icon: Icon(Icons.close, size: 16, color: skin.textSecondary), onPressed: onRemove),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ArtworkThumb extends StatelessWidget {
+  final Track track;
+  final skin;
+  const _ArtworkThumb({required this.track, required this.skin});
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = track.artworkBytes;
+    if (bytes == null) {
+      return Icon(Icons.music_note, color: skin.accent.withOpacity(0.6), size: 16);
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: Image.memory(bytes, width: 28, height: 28, fit: BoxFit.cover),
     );
   }
 }

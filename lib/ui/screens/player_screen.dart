@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/neko_skin.dart';
+import '../../providers/mascot_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/skin_provider.dart';
 import '../widgets/neko/neko_mascot.dart';
@@ -16,6 +17,7 @@ class PlayerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final skin = ref.watch(skinProvider);
     final player = ref.watch(playerProvider);
+    final mascot = ref.watch(mascotProvider);
 
     final nekoState = player.isPlaying
         ? NekoState.dancing
@@ -33,8 +35,10 @@ class PlayerScreen extends ConsumerWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  NekoMascot(nekoState: nekoState, size: 130),
-                  const SizedBox(height: 12),
+                  if (mascot.enabled) ...[
+                    NekoMascot(nekoState: nekoState, size: mascot.size),
+                    const SizedBox(height: 12),
+                  ],
                   // Visualizer
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),

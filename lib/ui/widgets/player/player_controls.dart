@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -5,6 +6,27 @@ import '../../../models/neko_skin.dart';
 import '../../../providers/player_provider.dart';
 import '../retro/retro_button.dart';
 import '../retro/retro_progress_bar.dart';
+
+class _AlbumArt extends StatelessWidget {
+  final NekoSkin skin;
+  final Uint8List? bytes;
+  const _AlbumArt({required this.skin, required this.bytes});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: skin.surface,
+        border: Border.all(color: skin.accent.withOpacity(0.4), width: 1),
+      ),
+      child: bytes == null
+          ? Icon(Icons.music_note, color: skin.accent.withOpacity(0.5), size: 20)
+          : Image.memory(bytes!, fit: BoxFit.cover),
+    );
+  }
+}
 
 class PlayerControls extends ConsumerWidget {
   final NekoSkin skin;
@@ -26,17 +48,28 @@ class PlayerControls extends ConsumerWidget {
         // Track info
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Column(
+          child: Row(
             children: [
-              Text(
-                player.currentTrack?.title ?? 'NO TRACK',
-                style: TextStyle(color: skin.accent, fontSize: 16, fontFamily: skin.fontFamily, letterSpacing: 1),
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-              ),
-              Text(
-                player.currentTrack?.artist ?? '---',
-                style: TextStyle(color: skin.textSecondary, fontSize: 12, fontFamily: skin.fontFamily),
+              _AlbumArt(skin: skin, bytes: player.currentTrack?.artworkBytes),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      player.currentTrack?.title ?? 'NO TRACK',
+                      style: TextStyle(color: skin.accent, fontSize: 16, fontFamily: skin.fontFamily, letterSpacing: 1),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
+                    Text(
+                      player.currentTrack?.artist ?? '---',
+                      style: TextStyle(color: skin.textSecondary, fontSize: 12, fontFamily: skin.fontFamily),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

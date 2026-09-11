@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
+import '../../providers/mascot_provider.dart';
 import '../../providers/skin_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -39,6 +40,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final skin = ref.watch(skinProvider);
+    final mascot = ref.watch(mascotProvider);
+    final mascotNotifier = ref.read(mascotProvider.notifier);
 
     return Scaffold(
       backgroundColor: skin.background,
@@ -52,6 +55,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text('MASCOT', style: TextStyle(color: skin.accent, fontFamily: skin.fontFamily, fontSize: 14, letterSpacing: 2)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text('Show neko mascot', style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 12)),
+                const Spacer(),
+                Switch(
+                  value: mascot.enabled,
+                  activeThumbColor: skin.accent,
+                  onChanged: mascotNotifier.setEnabled,
+                ),
+              ],
+            ),
+            if (mascot.enabled) ...[
+              Row(
+                children: [
+                  Text('Size', style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 12)),
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderThemeData(activeTrackColor: skin.accent, thumbColor: skin.accent, inactiveTrackColor: skin.progressTrack),
+                      child: Slider(
+                        value: mascot.size,
+                        min: 60,
+                        max: 220,
+                        onChanged: mascotNotifier.setSize,
+                      ),
+                    ),
+                  ),
+                  Text('${mascot.size.round()}px', style: TextStyle(color: skin.textSecondary, fontFamily: skin.fontFamily, fontSize: 11)),
+                ],
+              ),
+            ],
+            const SizedBox(height: 32),
             Text('CUSTOM CSS SKIN', style: TextStyle(color: skin.accent, fontFamily: skin.fontFamily, fontSize: 14, letterSpacing: 2)),
             const SizedBox(height: 8),
             Text(
