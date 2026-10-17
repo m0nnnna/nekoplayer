@@ -1,5 +1,7 @@
 #include "my_application.h"
 
+#include <cstring>
+
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -10,6 +12,13 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  // "nekoplayer/open": files opened from the file manager or `nekoplayer FILE...`
+  // go to Dart over this channel. Paths that arrive before Dart asks for them
+  // ("ready") wait in `pending`.
+  FlMethodChannel* channel;
+  GPtrArray* pending;
+  gboolean dart_ready;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -19,9 +28,40 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static FlValue* take_pending(MyApplication* self) {
+  FlValue* list = fl_value_new_list();
+  for (guint i = 0; i < self->pending->len; i++) {
+    fl_value_append_take(list, fl_value_new_string(
+        static_cast<const char*>(g_ptr_array_index(self->pending, i))));
+  }
+  g_ptr_array_set_size(self->pending, 0);
+  return list;
+}
+
+static void flush_pending(MyApplication* self) {
+  if (!self->dart_ready || self->channel == nullptr || self->pending->len == 0) return;
+  g_autoptr(FlValue) args = take_pending(self);
+  fl_method_channel_invoke_method(self->channel, "open", args, nullptr, nullptr, nullptr);
+}
+
+static void open_channel_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (g_strcmp0(fl_method_call_get_name(call), "ready") == 0) {
+    self->dart_ready = TRUE;
+    g_autoptr(FlValue) list = take_pending(self);
+    fl_method_call_respond_success(call, list, nullptr);
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+  }
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (self->window != nullptr) {  // a second launch: show the window we have
+    gtk_window_present(self->window);
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -32,7 +72,10 @@ static void my_application_activate(GApplication* application) {
   // in case the window manager does more exotic layout, e.g. tiling.
   // If running on Wayland assume the header bar will work (may need changing
   // if future cases occur).
-  gboolean use_header_bar = TRUE;
+  // Ultimit (and other desktops that draw their own titlebars) get a plain
+  // window; GNOME keeps the header bar.
+  const gchar* desktop = g_getenv("XDG_CURRENT_DESKTOP");
+  gboolean use_header_bar = desktop != nullptr && strstr(desktop, "GNOME") != nullptr;
 #ifdef GDK_WINDOWING_X11
   GdkScreen* screen = gtk_window_get_screen(window);
   if (GDK_IS_X11_SCREEN(screen)) {
@@ -45,14 +88,16 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "nekoplayer");
+    gtk_header_bar_set_title(header_bar, "NekoPlayer");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "nekoplayer");
+    gtk_window_set_title(window, "NekoPlayer");
   }
 
-  gtk_window_set_default_size(window, 1280, 720);
+  gtk_window_set_default_size(window, 1180, 740);
+  self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window), reinterpret_cast<gpointer*>(&self->window));
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -75,28 +120,26 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "nekoplayer/open",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->channel, open_channel_cb, self, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
-// Implements GApplication::local_command_line.
-static gboolean my_application_local_command_line(GApplication* application,
-                                                  gchar*** arguments,
-                                                  int* exit_status) {
+// Implements GApplication::open: files from the file manager / command line,
+// in this process or forwarded from a second `nekoplayer FILE...`.
+static void my_application_open(GApplication* application, GFile** files, gint n_files,
+                                const gchar* hint) {
   MyApplication* self = MY_APPLICATION(application);
-  // Strip out the first argument as it is the binary name.
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
-
-  g_autoptr(GError) error = nullptr;
-  if (!g_application_register(application, nullptr, &error)) {
-    g_warning("Failed to register: %s", error->message);
-    *exit_status = 1;
-    return TRUE;
+  for (gint i = 0; i < n_files; i++) {
+    g_autofree gchar* path = g_file_get_path(files[i]);
+    if (path != nullptr) g_ptr_array_add(self->pending, g_strdup(path));
   }
-
-  g_application_activate(application);
-  *exit_status = 0;
-
-  return TRUE;
+  my_application_activate(application);
+  flush_pending(self);
 }
 
 // Implements GApplication::startup.
@@ -121,28 +164,32 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->channel);
+  g_clear_pointer(&self->pending, g_ptr_array_unref);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
-  G_APPLICATION_CLASS(klass)->local_command_line =
-      my_application_local_command_line;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
   G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->pending = g_ptr_array_new_with_free_func(g_free);
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
-  g_set_prgname(APPLICATION_ID);
+  // "nekoplayer" is also the Wayland app_id, which Ultimit's rail matches.
+  g_set_prgname("nekoplayer");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }

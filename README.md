@@ -9,6 +9,11 @@ A retro 2000s neko-themed music player built with Flutter — think Winamp-era s
 - Animated neko mascot and retro-styled visualizer, progress bar, and controls
 - Playlist/library management with persistent settings
 
+## Ultimit
+
+On the `ultimit` branch NekoPlayer is the music player of the Ultimit desktop, with an Ultimit look
+that follows the desktop's skin. See [ultimit/NOTES.md](ultimit/NOTES.md).
+
 ## Getting Started
 
 This is a standard Flutter project.

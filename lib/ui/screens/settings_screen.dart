@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../providers/mascot_provider.dart';
+import '../../core/ultimit/ultimit_theme.dart';
+import '../../providers/look_provider.dart';
 import '../../providers/skin_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -111,6 +113,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             if (_statusMsg != null) ...[
               const SizedBox(height: 20),
               Text('> $_statusMsg', style: TextStyle(color: skin.accent, fontFamily: skin.fontFamily, fontSize: 12)),
+            ],
+            if (onUltimitDesktop) ...[
+              const SizedBox(height: 12),
+              _RetroActionButton(
+                label: 'USE ULTIMIT LOOK',
+                skin: skin,
+                onPressed: () {
+                  ref.read(lookProvider.notifier).set('auto');
+                  Navigator.of(context).popUntil((r) => r.isFirst);
+                },
+              ),
             ],
             const SizedBox(height: 32),
             Text('CURRENT SKIN', style: TextStyle(color: skin.accent, fontFamily: skin.fontFamily, fontSize: 14, letterSpacing: 2)),

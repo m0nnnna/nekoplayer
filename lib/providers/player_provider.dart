@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/track.dart';
 
 class PlayerState {
@@ -12,6 +13,7 @@ class PlayerState {
   final int queueIndex;
   final LoopMode loopMode;
   final bool shuffled;
+  final double volume;
 
   const PlayerState({
     this.currentTrack,
@@ -22,6 +24,7 @@ class PlayerState {
     this.queueIndex = 0,
     this.loopMode = LoopMode.off,
     this.shuffled = false,
+    this.volume = 1.0,
   });
 
   double get progress {
@@ -38,6 +41,7 @@ class PlayerState {
     int? queueIndex,
     LoopMode? loopMode,
     bool? shuffled,
+    double? volume,
   }) {
     return PlayerState(
       currentTrack: currentTrack ?? this.currentTrack,
@@ -48,6 +52,7 @@ class PlayerState {
       queueIndex: queueIndex ?? this.queueIndex,
       loopMode: loopMode ?? this.loopMode,
       shuffled: shuffled ?? this.shuffled,
+      volume: volume ?? this.volume,
     );
   }
 }
@@ -62,6 +67,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
   // state.queue instead of just_audio's playlist APIs.
   late final AudioPlayer _player;
   final _random = Random();
+  static const _volumeKey = 'volume';
 
   @override
   PlayerState build() {
@@ -79,6 +85,10 @@ class PlayerNotifier extends Notifier<PlayerState> {
       if (s == ProcessingState.completed) _onTrackFinished();
     });
     ref.onDispose(_player.dispose);
+    SharedPreferences.getInstance().then((p) {
+      final v = p.getDouble(_volumeKey);
+      if (v != null) setVolume(v, save: false);
+    });
     return const PlayerState();
   }
 
@@ -88,20 +98,28 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
   Future<void> playQueue(List<Track> tracks, int index) async {
     state = state.copyWith(queue: tracks, queueIndex: index, currentTrack: tracks[index]);
-    await _player.setAudioSource(AudioSource.uri(Uri.file(tracks[index].path)));
-    await _player.play();
+    await _load(tracks[index]);
   }
 
   Future<void> _playAtIndex(int index) async {
     state = state.copyWith(queueIndex: index, currentTrack: state.queue[index]);
-    await _player.setAudioSource(AudioSource.uri(Uri.file(state.queue[index].path)));
-    await _player.play();
+    await _load(state.queue[index]);
+  }
+
+  // just_audio's play() does nothing while it believes it is already playing,
+  // but the media_kit (mpv) backend pauses when a new file loads -- so a track
+  // changed mid-song stayed silent. Pause first, then load, then play. play()'s
+  // future only completes when playback stops, so it isn't awaited.
+  Future<void> _load(Track track) async {
+    if (_player.playing) await _player.pause();
+    await _player.setAudioSource(AudioSource.uri(Uri.file(track.path)));
+    _player.play();
   }
 
   void _onTrackFinished() {
     if (state.loopMode == LoopMode.one) {
-      _player.seek(Duration.zero);
-      _player.play();
+      final t = state.currentTrack;
+      if (t != null) _load(t);
       return;
     }
     if (state.queue.isEmpty) return;
@@ -111,10 +129,14 @@ class PlayerNotifier extends Notifier<PlayerState> {
   }
 
   Future<void> togglePlayPause() async {
-    if (_player.playing) {
+    if (_player.playing && _player.processingState != ProcessingState.completed) {
       await _player.pause();
+    } else if (_player.processingState == ProcessingState.completed) {
+      await _player.seek(Duration.zero);
+      if (_player.playing) await _player.pause();
+      _player.play();
     } else {
-      await _player.play();
+      _player.play();
     }
   }
 
@@ -143,6 +165,20 @@ class PlayerNotifier extends Notifier<PlayerState> {
   Future<void> seek(double progress) async {
     final ms = (state.duration.inMilliseconds * progress).round();
     await _player.seek(Duration(milliseconds: ms));
+  }
+
+  Future<void> setVolume(double v, {bool save = true}) async {
+    v = v.clamp(0.0, 1.0);
+    state = state.copyWith(volume: v);
+    await _player.setVolume(v);
+    if (save) SharedPreferences.getInstance().then((p) => p.setDouble(_volumeKey, v));
+  }
+
+  Future<void> seekBy(Duration d) async {
+    var to = _player.position + d;
+    if (to < Duration.zero) to = Duration.zero;
+    if (state.duration > Duration.zero && to > state.duration) to = state.duration;
+    await _player.seek(to);
   }
 
   Future<void> toggleShuffle() async {

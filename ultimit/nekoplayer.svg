@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- NekoPlayer for Ultimit: chamfered dark tile, thin-line cat head with a play mark -->
+  <path d="M4 4h48l8 8v48H12l-8-8z" fill="#07090b" stroke="#d4ebff" stroke-opacity=".55" stroke-width="1.5" stroke-linejoin="miter"/>
+  <path d="M15 47V17l9 8h16l9-8v30l-6 5H21z" fill="none" stroke="#d4ebff" stroke-width="2" stroke-linejoin="miter"/>
+  <path d="M28 31v12l10-6z" fill="#d4ebff"/>
+  <path d="M8 8v6M8 8h6M56 56v-6M56 56h-6" fill="none" stroke="#d4ebff" stroke-width="1.5"/>
+</svg>
